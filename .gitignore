@@ -6,3 +6,6 @@ build/
 dist/
 *.spec
 _backup_before_fixes/
+config.json
+config.json.tmp
+config.json.broken

@@ -3,9 +3,8 @@ import os
 from PyQt6.QtWidgets import QApplication
 
 from core.dmx_output import DMXOutput
-from core.fixture_manager import FixtureManager
-from core.mode_cycle import ColorCycleMode
-from core.animations import RainbowMode, StrobeMode, CandleMode, PoliceMode, FireworksMode
+from core.engine import Engine
+from core.show import Show
 from gui.main_window import MainWindow
 
 if getattr(sys, 'frozen', False):
@@ -21,15 +20,11 @@ def main():
     app.setStyle('Fusion')
 
     dmx = DMXOutput()
-    fixtures = FixtureManager(config_path=CONFIG_PATH)
-    cycle     = ColorCycleMode(dmx, fixtures)
-    rainbow   = RainbowMode(dmx, fixtures)
-    strobe    = StrobeMode(dmx, fixtures)
-    candle    = CandleMode(dmx, fixtures)
-    police    = PoliceMode(dmx, fixtures)
-    fireworks = FireworksMode(dmx, fixtures)
+    show = Show(CONFIG_PATH)
+    engine = Engine(show, dmx)
+    engine.start()
 
-    window = MainWindow(dmx, fixtures, cycle, rainbow, strobe, candle, police, fireworks)
+    window = MainWindow(show, dmx, engine)
     window.show()
 
     sys.exit(app.exec())

@@ -57,6 +57,13 @@ class DMXOutput:
                 if 0 <= idx < DMX_UNIVERSE_SIZE:
                     self._universe[idx] = max(0, min(255, int(v)))
 
+    def set_frame(self, frame):
+        """Replace the whole universe at once (used by the engine every tick)."""
+        if len(frame) != DMX_UNIVERSE_SIZE:
+            raise ValueError(f"DMX frame must be {DMX_UNIVERSE_SIZE} bytes.")
+        with self._lock:
+            self._universe = bytearray(frame)
+
     def blackout(self):
         with self._lock:
             self._universe = bytearray(DMX_UNIVERSE_SIZE)
