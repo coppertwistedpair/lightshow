@@ -15,6 +15,7 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QFont
 
 from core.fixtures import DEFAULT_FIXTURE_TYPE
+from core.show import START_FADE_SECONDS
 from core.renderers import MODES, HOLIDAY_PRESETS
 from gui.dashboard import DotsWidget, level_text, status_text
 from gui.widgets import (
@@ -106,14 +107,10 @@ class ZonePage(QWidget):
             if fade is not None:
                 self.show_data.stop_zone(self.zone, now, fade)
         else:
-            pending = self.draft != self.zone.settings
-            question = f"Start '{self.zone.name}'" + (" with your unapplied changes?" if pending else "?")
-            fade = TransitionDialog.ask(self, "Start Zone", question)
-            if fade is None:
-                return
-            if pending:
+            # Starting from dark needs no confirmation: always a short fade-in
+            if self.draft != self.zone.settings:
                 self.show_data.apply_settings(self.zone, self.draft, now)  # zone is stopped: just saves
-            self.show_data.start_zone(self.zone, now, fade)
+            self.show_data.start_zone(self.zone, now, START_FADE_SECONDS)
         self.tick()
 
     def _rename(self):

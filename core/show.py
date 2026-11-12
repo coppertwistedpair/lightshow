@@ -18,6 +18,7 @@ from core.fixtures import (
 from core.renderers import ZoneSettings, make_renderer, BLACK
 
 SHOW_FILE_VERSION = 2
+START_FADE_SECONDS = 3.0  # starting a stopped zone always fades in, no confirmation
 
 
 def screen_color(color):
