@@ -11,7 +11,6 @@ import serial.tools.list_ports
 
 from core.renderers import MODES
 from core.show import START_FADE_SECONDS
-from gui.widgets import TransitionDialog
 
 
 class DotsWidget(QWidget):
@@ -264,11 +263,8 @@ class Dashboard(QWidget):
         self.show_data.start_all(time.monotonic(), START_FADE_SECONDS)
 
     def _blackout_all(self):
-        if not any(z.running for z in self.show_data.zones):
-            return
-        fade = TransitionDialog.ask(self, "Blackout All", "Stop every zone and black out all lights?")
-        if fade is not None:
-            self.show_data.stop_all(time.monotonic(), fade)
+        # Panic button: instant, no confirmation, no fade
+        self.show_data.stop_all(time.monotonic(), 0)
 
     # ── DMX connection ──
 

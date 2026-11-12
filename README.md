@@ -54,8 +54,9 @@ The **Main** tab is the dashboard; every zone also gets its own tab.
 
 **Live changes:** while a zone is running, edits to its look wait as "pending"
 until you press **Apply**, which asks for a **hard cut** or a **fade** (old look
-blends into the new one). Stopping a zone and Blackout All ask the same way.
+blends into the new one). Stopping a zone asks the same way.
 Starting a zone (or Start All) needs no confirmation: it fades in over 3 seconds.
+**Blackout All** is instant: no confirmation, no fade.
 Edits to a stopped zone save straight away.
 
 **Dimmers:** each zone has a dimmer (on its card and its tab) and there's a
