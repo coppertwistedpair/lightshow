@@ -5,19 +5,22 @@ from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QPushButton, QLabel, QComboBox,
     QFrame, QSlider, QScrollArea, QMessageBox, QInputDialog, QSizePolicy,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, QSize
-from PyQt6.QtGui import QPainter, QColor, QPen
+from PyQt6.QtCore import Qt, pyqtSignal, QSize, QRectF, QPointF
+from PyQt6.QtGui import QPainter, QColor, QPen, QRadialGradient, QLinearGradient, QPainterPath
 import serial.tools.list_ports
 
 from core.renderers import MODES
 from core.show import START_FADE_SECONDS
+from gui import theme
+from gui.theme import styled, set_prop
 
 
 class DotsWidget(QWidget):
     """One circle per fixture, painted in the color it is showing right now."""
 
-    DOT = 18
-    GAP = 6
+    DOT = 22
+    GAP = 12
+    PAD = 5      # room for the glow around the edge dots
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -34,14 +37,14 @@ class DotsWidget(QWidget):
             self.update()
 
     def _per_row(self, width):
-        return max(1, (width + self.GAP) // (self.DOT + self.GAP))
+        return max(1, (width - 2 * self.PAD + self.GAP) // (self.DOT + self.GAP))
 
     def hasHeightForWidth(self):
         return True
 
     def heightForWidth(self, width):
         rows = max(1, -(-len(self._colors) // self._per_row(width)))
-        return rows * (self.DOT + self.GAP)
+        return rows * (self.DOT + self.GAP) - self.GAP + 2 * self.PAD
 
     def sizeHint(self):
         return QSize(200, self.heightForWidth(200))
@@ -49,16 +52,28 @@ class DotsWidget(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor('#555'), 1))
         per_row = self._per_row(self.width())
+        d, pad = self.DOT, self.PAD
         for i, (r, g, b) in enumerate(self._colors):
             row, col = divmod(i, per_row)
+            center = QPointF(pad + col * (d + self.GAP) + d / 2, pad + row * (d + self.GAP) + d / 2)
+            # Soft glow that scales with how bright the light is
+            level = max(r, g, b) / 255
+            if level > 0.02:
+                glow = QRadialGradient(center, d * 0.85)
+                c = QColor(r, g, b, int(150 * level))
+                glow.setColorAt(0.45, c)
+                c.setAlpha(0)
+                glow.setColorAt(1.0, c)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(glow)
+                p.drawEllipse(center, d * 0.85, d * 0.85)
+            p.setPen(QPen(QColor(255, 255, 255, 40) if level > 0.02 else QColor('#3b4150'), 1))
             p.setBrush(QColor(r, g, b))
-            p.drawEllipse(col * (self.DOT + self.GAP), row * (self.DOT + self.GAP),
-                          self.DOT, self.DOT)
+            p.drawEllipse(center, d / 2, d / 2)
         if not self._colors:
-            p.setPen(QColor('#888'))
-            p.drawText(0, self.DOT - 4, "No lights yet")
+            p.setPen(QColor(theme.MUTED))
+            p.drawText(pad, pad + d - 6, "No lights yet")
 
 
 def level_text(show, zone):
@@ -67,10 +82,23 @@ def level_text(show, zone):
     return f"{zone.dimmer}%" if level == zone.dimmer else f"{zone.dimmer}% → {level}%"
 
 
-def status_text(zone):
+def zone_status(zone):
+    """(pill text, pill state) for a zone."""
     if zone.running:
-        return "● Fading in" if zone.fading else "● Running"
-    return "○ Fading out" if zone.fading else "○ Stopped"
+        return ("FADING IN", 'fading') if zone.fading else ("RUNNING", 'running')
+    return ("FADING OUT", 'fading') if zone.fading else ("STOPPED", 'stopped')
+
+
+def show_status(label, zone):
+    text, state = zone_status(zone)
+    if label.text() != text:
+        label.setText(text)
+    set_prop(label, 'state', state)
+
+
+def live_colors(zone):
+    n = len(zone.fixtures)
+    return zone.preview if len(zone.preview) == n else [(0, 0, 0)] * n
 
 
 class ZoneCard(QFrame):
@@ -81,33 +109,37 @@ class ZoneCard(QFrame):
         self.show_data = show
         self.zone = zone
         self._request_save = request_save
-        self.setFrameShape(QFrame.Shape.StyledPanel)
+        styled(self, role='card')
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumWidth(240)
         self.setToolTip("Click to open this zone")
+        self._strip = []
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 18, 16, 14)
+        layout.setSpacing(8)
 
-        self.name_label = QLabel()
-        self.name_label.setStyleSheet("font-size: 16px; font-weight: bold;")
-        layout.addWidget(self.name_label)
-        self.status_label = QLabel()
-        layout.addWidget(self.status_label)
+        top = QHBoxLayout()
+        self.name_label = styled(QLabel(), role='cardTitle')
+        top.addWidget(self.name_label, stretch=1)
+        self.status_label = styled(QLabel(), role='pill')
+        top.addWidget(self.status_label, alignment=Qt.AlignmentFlag.AlignVCenter)
+        layout.addLayout(top)
+        self.count_label = styled(QLabel(), role='muted')
+        layout.addWidget(self.count_label)
         self.dots = DotsWidget()
         layout.addWidget(self.dots)
-        self.count_label = QLabel()
-        self.count_label.setStyleSheet("color: #888;")
-        layout.addWidget(self.count_label)
 
         dim_row = QHBoxLayout()
-        dim_row.addWidget(QLabel("Dimmer"))
+        dim_row.addWidget(styled(QLabel("Dimmer"), role='muted'))
         self.dimmer = QSlider(Qt.Orientation.Horizontal)
         self.dimmer.setRange(0, 100)
         self.dimmer.setValue(zone.dimmer)
         self.dimmer.setCursor(Qt.CursorShape.ArrowCursor)
         self.dimmer.valueChanged.connect(self._on_dimmer)
         dim_row.addWidget(self.dimmer)
-        self.level_label = QLabel()
-        self.level_label.setMinimumWidth(80)
+        self.level_label = styled(QLabel(), role='value')
+        self.level_label.setMinimumWidth(86)
+        self.level_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         dim_row.addWidget(self.level_label)
         layout.addLayout(dim_row)
         self.refresh()
@@ -120,19 +152,41 @@ class ZoneCard(QFrame):
 
     def refresh(self):
         z = self.zone
-        self.name_label.setText(z.name)
+        if self.name_label.text() != z.name:
+            self.name_label.setText(z.name)
+        show_status(self.status_label, z)
         mode = MODES[z.settings.mode][0]
-        self.status_label.setText(f"{status_text(z)}  ·  {mode}")
-        self.status_label.setStyleSheet(
-            f"color: {'#22aa44' if z.running else '#999'}; font-weight: bold;")
         n = len(z.fixtures)
-        self.count_label.setText(f"{n} light group{'s' if n != 1 else ''}")
+        self.count_label.setText(f"{mode}  ·  {n} light group{'s' if n != 1 else ''}")
         if self.dimmer.value() != z.dimmer and not self.dimmer.isSliderDown():
             self.dimmer.blockSignals(True)
             self.dimmer.setValue(z.dimmer)
             self.dimmer.blockSignals(False)
         self.level_label.setText(level_text(self.show_data, z))
-        self.dots.set_colors(z.preview if len(z.preview) == n else [(0, 0, 0)] * n)
+        colors = live_colors(z)
+        self.dots.set_colors(colors)
+        if colors != self._strip:
+            self._strip = list(colors)
+            self.update()
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        # Thin strip across the top of the card in the zone's live colors
+        lit = [c for c in self._strip if max(c) > 8]
+        if not lit:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 12, 12)
+        p.setClipPath(clip)
+        grad = QLinearGradient(r.left(), 0, r.right(), 0)
+        if len(lit) == 1:
+            lit = lit * 2
+        for i, (cr, cg, cb) in enumerate(lit):
+            grad.setColorAt(i / (len(lit) - 1), QColor(cr, cg, cb))
+        p.fillRect(QRectF(r.left(), r.top(), r.width(), 4), grad)
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -151,69 +205,92 @@ class Dashboard(QWidget):
         self._request_save = request_save
         self._cards = []
         root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 0)
+        root.setSpacing(12)
 
-        # ── Connection ──
-        conn = QHBoxLayout()
-        conn.addWidget(QLabel("DMX Interface (Enttec Pro):"))
+        # ── Connection bar ──
+        conn_box = styled(QFrame(), role='toolbar')
+        conn = QHBoxLayout(conn_box)
+        conn.setContentsMargins(14, 10, 14, 10)
+        conn.addWidget(styled(QLabel("DMX INTERFACE"), role='section'))
+        conn.addSpacing(6)
         self.port_combo = QComboBox()
-        self.port_combo.setMinimumWidth(110)
+        self.port_combo.setMinimumWidth(120)
+        self.port_combo.setToolTip("COM port of the Enttec DMX USB Pro")
         conn.addWidget(self.port_combo)
-        refresh_btn = QPushButton("Refresh")
+        refresh_btn = styled(QPushButton("Refresh"), role='ghost')
         refresh_btn.clicked.connect(self.refresh_ports)
         conn.addWidget(refresh_btn)
         self.connect_btn = QPushButton("Connect")
         self.connect_btn.setCheckable(True)
+        self.connect_btn.setMinimumWidth(100)
         self.connect_btn.clicked.connect(self._toggle_connect)
         conn.addWidget(self.connect_btn)
-        self.status_label = QLabel()
+        conn.addSpacing(6)
+        self.status_label = styled(QLabel(), role='conn')
         conn.addWidget(self.status_label)
         conn.addStretch()
-        root.addLayout(conn)
+        add_zone = styled(QPushButton("+  Add Zone"), role='primary')
+        add_zone.clicked.connect(self._add_zone)
+        conn.addWidget(add_zone)
+        root.addWidget(conn_box)
         self._set_status(False)
         self.refresh_ports()
 
         # ── Grandmaster + show controls ──
-        ctl = QHBoxLayout()
-        ctl.addWidget(QLabel("Grandmaster"))
-        self.gm_slider = QSlider(Qt.Orientation.Horizontal)
+        master = styled(QFrame(), role='toolbar')
+        ctl = QHBoxLayout(master)
+        ctl.setContentsMargins(18, 14, 18, 14)
+        ctl.setSpacing(12)
+        gm_col = QVBoxLayout()
+        gm_col.setSpacing(6)
+        gm_col.addWidget(styled(QLabel("GRANDMASTER"), role='section'))
+        gm_row = QHBoxLayout()
+        self.gm_slider = styled(QSlider(Qt.Orientation.Horizontal), size='big')
         self.gm_slider.setRange(0, 100)
         self.gm_slider.setValue(show.grandmaster)
-        self.gm_slider.setMinimumWidth(220)
+        self.gm_slider.setMinimumWidth(260)
         self.gm_slider.valueChanged.connect(self._on_grandmaster)
-        ctl.addWidget(self.gm_slider)
-        self.gm_label = QLabel(f"{show.grandmaster}%")
-        self.gm_label.setMinimumWidth(40)
-        self.gm_label.setStyleSheet("font-weight: bold;")
-        ctl.addWidget(self.gm_label)
-        ctl.addSpacing(20)
-        start_all = QPushButton("Start All")
-        start_all.setStyleSheet("background-color: #2a7a2a; color: white; font-weight: bold;")
+        gm_row.addWidget(self.gm_slider, stretch=1)
+        self.gm_label = styled(QLabel(f"{show.grandmaster}%"), role='bigValue')
+        self.gm_label.setMinimumWidth(56)
+        self.gm_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        gm_row.addWidget(self.gm_label)
+        gm_col.addLayout(gm_row)
+        ctl.addLayout(gm_col, stretch=1)
+        ctl.addSpacing(24)
+        start_all = styled(QPushButton("▶  Start All"), role='go', size='big')
+        start_all.setToolTip("Start every stopped zone (fades in)")
         start_all.clicked.connect(self._start_all)
         ctl.addWidget(start_all)
-        blackout = QPushButton("Blackout All")
-        blackout.setStyleSheet("background-color: #992222; color: white; font-weight: bold;")
+        blackout = styled(QPushButton("■  Blackout All"), role='danger', size='big')
+        blackout.setToolTip("Instantly cut every zone to black")
+        blackout.setMinimumWidth(170)
         blackout.clicked.connect(self._blackout_all)
         ctl.addWidget(blackout)
-        ctl.addStretch()
-        add_zone = QPushButton("+ Add Zone")
-        add_zone.clicked.connect(self._add_zone)
-        ctl.addWidget(add_zone)
-        root.addLayout(ctl)
+        root.addWidget(master)
+
+        root.addWidget(styled(QLabel("ZONES"), role='section'))
 
         # ── Zone cards ──
         self.grid_host = QWidget()
         self.grid = QGridLayout(self.grid_host)
         self.grid.setAlignment(Qt.AlignmentFlag.AlignTop)
+        # Right margin keeps the last column clear of the scrollbar; bottom gives breathing room
+        self.grid.setContentsMargins(0, 0, 6, 16)
+        self.grid.setSpacing(12)
         for col in range(3):
             self.grid.setColumnStretch(col, 1)
         scroll = QScrollArea()
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll.setWidget(self.grid_host)
         root.addWidget(scroll, stretch=1)
 
-        self.empty_label = QLabel("No zones yet. Click “+ Add Zone” to create one (e.g. Bar, Red Hallway).")
-        self.empty_label.setStyleSheet("color: #888; padding: 20px;")
+        self.empty_label = styled(
+            QLabel("No zones yet. Click “+ Add Zone” to create one (e.g. Bar, Red Hallway)."), role='muted')
+        self.empty_label.setContentsMargins(4, 12, 4, 12)
         self.rebuild_cards()
 
     # ── Zones ──
@@ -280,11 +357,11 @@ class Dashboard(QWidget):
         if connected:
             self.connect_btn.setText("Disconnect")
             self.status_label.setText(text or "● Connected")
-            self.status_label.setStyleSheet("color: #22aa44; font-weight: bold;")
         else:
             self.connect_btn.setText("Connect")
             self.status_label.setText(text or "● Disconnected")
-            self.status_label.setStyleSheet("color: #cc3333; font-weight: bold;")
+        set_prop(self.status_label, 'state', 'on' if connected else 'off')
+        set_prop(self.connect_btn, 'role', 'ghost' if connected else 'primary')
 
     def _toggle_connect(self, checked):
         if checked:

@@ -33,6 +33,7 @@ gui/main_window.py    QTabWidget: "Main" dashboard + one tab per zone; 50 ms UI 
 gui/dashboard.py      connection, grandmaster, Start All, Blackout All, Add Zone, ZoneCard (live dots + dimmer)
 gui/zone_page.py      lights list + look editor with draft/pending/Apply, Start/Stop, rename/delete
 gui/widgets.py        color swatches, FixtureDialog, BulkAddDialog, TransitionDialog
+gui/theme.py          dark theme: color tokens, palette, the one app stylesheet, set_prop(), dot_icon()
 ```
 
 Flow: the GUI edits Zone/Show objects under `show.lock` (an RLock). The engine thread
@@ -67,6 +68,14 @@ These are decisions Max made. Don't change them without asking.
 - When packaged as an exe, `config.json` lives next to the exe (`main.py`, `sys.frozen`).
 - The Enttec keeps repeating the last frame it got, so `DMXOutput.disconnect()` sends a blackout frame first. Keep that.
 
+## Styling
+
+Dark theme with a warm amber accent (`gui/theme.py`, applied in `main.setup_app`). Widgets don't
+set their own colors: they get a `role` property (`primary`, `go`, `danger`, `ghost`, `card`,
+`pill`, `muted`, `section`, ...) that the stylesheet targets. For properties that change on the
+50 ms timer (pill state, Start/Stop button), use `theme.set_prop()`, which only re-polishes on
+change. Color swatches are the exception: they style themselves with their own color.
+
 ## Running and verifying
 
 There is **no test suite in the repo** and no hardware in the cloud. Prove changes headless:
@@ -81,6 +90,9 @@ python -m compileall -q main.py core gui
   - Construct `MainWindow(show, dmx, engine)` and drive the methods directly.
   - Monkeypatch `TransitionDialog.ask`, `QMessageBox.*` and `QInputDialog.*` so dialogs don't block.
   - `widget.grab().save('x.png')` gives a screenshot. Set `QT_QPA_FONTDIR` to a font folder, or text renders as boxes.
+  - If `libEGL.so.1` is missing and apt is unavailable, a stub works for offscreen: compile a tiny
+    `.so` exporting the `egl*` symbols Qt imports (each returning 0) and point `LD_LIBRARY_PATH` at it.
+  - Use `main.setup_app(app)` so screenshots get the real theme.
 - `serial` can be stubbed with a fake module when pyserial isn't installed. `DMXOutput` only needs `serial.Serial` and `serial.tools.list_ports.comports`.
 
 Anything touching real lights or the real Enttec is **unverified until Max tests it on hardware**. Say so when reporting.
@@ -100,6 +112,5 @@ Anything touching real lights or the real Enttec is **unverified until Max tests
 
 - Only one DMX universe (one Enttec, 512 channels). A second interface/universe isn't supported.
 - Hardware: about 32 devices per DMX line. Big rigs need a splitter and termination; that's not a software issue.
-- On the dashboard, the third card column is clipped by about 2 px under the vertical scrollbar (cosmetic).
 - Starting a new transition while one is mid-fade restarts from the current target, so there's a small jump.
 - Strobe uses the first color swatch; there's no separate strobe color picker.

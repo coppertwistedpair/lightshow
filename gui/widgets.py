@@ -8,6 +8,19 @@ from PyQt6.QtCore import Qt, QEvent, QMimeData, pyqtSignal
 from PyQt6.QtGui import QColor, QDrag
 
 from core.fixtures import FIXTURE_TYPES, DEFAULT_FIXTURE_TYPE, channel_count, max_start_address
+from gui import theme
+from gui.theme import styled
+
+
+def _swatch_style(bg, fg=None, extra=""):
+    fg_css = f"color: {fg};" if fg else ""
+    return (f"QPushButton {{ background-color: {bg}; {fg_css} border: 1px solid rgba(255,255,255,45); "
+            f"border-radius: 8px; padding: 0; {extra} }}"
+            f"QPushButton:hover {{ border: 2px solid {theme.ACCENT}; }}")
+
+
+def _style_ok_button(buttons):
+    styled(buttons.button(QDialogButtonBox.StandardButton.Ok), role='primary')
 
 
 class ColorSwatch(QPushButton):
@@ -24,9 +37,7 @@ class ColorSwatch(QPushButton):
     def set_color(self, color):
         r, g, b = color[0], color[1], color[2]
         self.color = (r, g, b, 0, 0, 0)
-        self.setStyleSheet(
-            f"background-color: rgb({r},{g},{b}); border: 2px solid #888; border-radius: 4px;"
-        )
+        self.setStyleSheet(_swatch_style(f"rgb({r},{g},{b})"))
 
     def _pick_color(self):
         r, g, b = self.color[0], self.color[1], self.color[2]
@@ -55,10 +66,7 @@ class ChannelSwatch(QPushButton):
         self.color = props['color']
         self.setFixedSize(52, 52)
         self.setText(props['label'])
-        self.setStyleSheet(
-            f"background-color: {props['bg']}; color: {props['fg']}; "
-            f"border: 2px solid #888; border-radius: 4px; font-weight: bold; font-size: 16px;"
-        )
+        self.setStyleSheet(_swatch_style(props['bg'], props['fg'], "font-weight: bold; font-size: 13pt;"))
 
 
 class SwatchContainer(QWidget):
@@ -79,9 +87,9 @@ class SwatchContainer(QWidget):
         self._x_btn.setFixedSize(18, 18)
         self._x_btn.move(40, 0)
         self._x_btn.setStyleSheet(
-            "QPushButton { background: #cc3333; color: white; border-radius: 9px; "
-            "font-size: 13px; font-weight: bold; border: none; }"
-            "QPushButton:hover { background: #ff4444; }"
+            f"QPushButton {{ background: {theme.SURFACE_3}; color: {theme.TEXT}; border-radius: 9px; "
+            f"font-size: 11pt; font-weight: bold; border: 1px solid #4a505e; padding: 0; }}"
+            f"QPushButton:hover {{ background: {theme.DANGER}; border-color: {theme.DANGER}; }}"
         )
         self._x_btn.raise_()
 
@@ -254,6 +262,7 @@ class FixtureDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        _style_ok_button(buttons)
         buttons.accepted.connect(self._try_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -339,6 +348,7 @@ class BulkAddDialog(QDialog):
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
+        _style_ok_button(buttons)
         buttons.accepted.connect(self._try_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -410,7 +420,7 @@ class TransitionDialog(QDialog):
         label.setWordWrap(True)
         layout.addWidget(label)
 
-        self.cut_radio = QRadioButton("Hard cut — switch instantly")
+        self.cut_radio = QRadioButton("Hard cut (switch instantly)")
         fade_row = QHBoxLayout()
         self.fade_radio = QRadioButton("Fade over")
         self.seconds_spin = QDoubleSpinBox()
@@ -431,6 +441,8 @@ class TransitionDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Apply")
+        _style_ok_button(buttons)
+        layout.setSpacing(10)
         buttons.accepted.connect(self._remember_and_accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
