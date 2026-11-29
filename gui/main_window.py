@@ -3,6 +3,7 @@ from PyQt6.QtCore import QTimer
 
 from gui.dashboard import Dashboard
 from gui.zone_page import ZonePage
+from gui import theme
 
 
 class MainWindow(QMainWindow):
@@ -19,6 +20,7 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1000, 640)
 
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
         self.setCentralWidget(self.tabs)
         self.dashboard = Dashboard(show, dmx, self.request_save)
         self.dashboard.zoneOpened.connect(self.open_zone)
@@ -79,9 +81,13 @@ class MainWindow(QMainWindow):
             page.tick()
             self.dashboard._check_connection()
         for i, zone in enumerate(self.show_data.zones, start=1):
-            label = ("● " if zone.running else "") + zone.name
-            if self.tabs.tabText(i) != label:
-                self.tabs.setTabText(i, label)
+            if self.tabs.tabText(i) != zone.name:
+                self.tabs.setTabText(i, zone.name)
+            # Green dot = running, gray = stopped
+            state = zone.running
+            if self.tabs.tabBar().tabData(i) != state:
+                self.tabs.tabBar().setTabData(i, state)
+                self.tabs.setTabIcon(i, theme.dot_icon(theme.GO if state else '#4a505e'))
 
     def closeEvent(self, event):
         running = [z.name for z in self.show_data.zones if z.running]

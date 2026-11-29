@@ -12,12 +12,12 @@ from PyQt6.QtWidgets import (
     QDialog, QFrame,
 )
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtGui import QFont
 
 from core.fixtures import DEFAULT_FIXTURE_TYPE
 from core.show import START_FADE_SECONDS
 from core.renderers import MODES, HOLIDAY_PRESETS
-from gui.dashboard import DotsWidget, level_text, status_text
+from gui.dashboard import DotsWidget, level_text, show_status, live_colors
+from gui.theme import styled, set_prop
 from gui.widgets import (
     SwatchRow, ColorSwatch, ChannelSwatch, FixtureDialog, BulkAddDialog, TransitionDialog,
 )
@@ -35,8 +35,11 @@ class ZonePage(QWidget):
         self._loading = False
 
         root = QHBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 16)
+        root.setSpacing(16)
         root.addWidget(self._build_lights_panel(), stretch=2)
         right = QVBoxLayout()
+        right.setSpacing(12)
         right.addWidget(self._build_header())
         right.addWidget(self._build_pending_bar())
         right.addWidget(self._build_look_panel())
@@ -54,20 +57,19 @@ class ZonePage(QWidget):
         layout = QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
 
+        layout.setSpacing(10)
+
         top = QHBoxLayout()
-        self.title = QLabel()
-        f = QFont()
-        f.setPointSize(18)
-        f.setBold(True)
-        self.title.setFont(f)
+        top.setSpacing(12)
+        self.title = styled(QLabel(), role='pageTitle')
         top.addWidget(self.title)
-        self.status = QLabel()
-        top.addWidget(self.status)
+        self.status = styled(QLabel(), role='pill')
+        top.addWidget(self.status, alignment=Qt.AlignmentFlag.AlignVCenter)
         top.addStretch()
-        rename_btn = QPushButton("Rename")
+        rename_btn = styled(QPushButton("Rename"), role='ghost')
         rename_btn.clicked.connect(self._rename)
         top.addWidget(rename_btn)
-        delete_btn = QPushButton("Delete Zone")
+        delete_btn = styled(QPushButton("Delete Zone"), role='ghost')
         delete_btn.clicked.connect(self._delete)
         top.addWidget(delete_btn)
         layout.addLayout(top)
@@ -76,20 +78,21 @@ class ZonePage(QWidget):
         layout.addWidget(self.dots)
 
         ctl = QHBoxLayout()
-        self.start_btn = QPushButton()
-        self.start_btn.setFixedHeight(44)
-        self.start_btn.setMinimumWidth(140)
+        self.start_btn = styled(QPushButton(), size='big')
+        self.start_btn.setFixedHeight(46)
+        self.start_btn.setMinimumWidth(160)
         self.start_btn.clicked.connect(self._start_stop)
         ctl.addWidget(self.start_btn)
         ctl.addSpacing(20)
-        ctl.addWidget(QLabel("Zone dimmer"))
-        self.dimmer = QSlider(Qt.Orientation.Horizontal)
+        ctl.addWidget(styled(QLabel("ZONE DIMMER"), role='section'))
+        self.dimmer = styled(QSlider(Qt.Orientation.Horizontal), size='big')
         self.dimmer.setRange(0, 100)
         self.dimmer.setValue(self.zone.dimmer)
         self.dimmer.valueChanged.connect(self._on_dimmer)
         ctl.addWidget(self.dimmer, stretch=1)
-        self.level_label = QLabel()
+        self.level_label = styled(QLabel(), role='value')
         self.level_label.setMinimumWidth(90)
+        self.level_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         ctl.addWidget(self.level_label)
         layout.addLayout(ctl)
         return box
@@ -137,17 +140,15 @@ class ZonePage(QWidget):
     # ── Pending changes bar ───────────────────────────────────────────────────
 
     def _build_pending_bar(self):
-        self.pending_bar = QFrame()
-        self.pending_bar.setStyleSheet(
-            "QFrame { background: #5a4a00; border-radius: 4px; } QLabel { color: #ffe680; }")
+        self.pending_bar = styled(QFrame(), role='pending')
         layout = QHBoxLayout(self.pending_bar)
-        layout.addWidget(QLabel("⚠ Changes not applied yet — the lights still show the old look."))
+        layout.setContentsMargins(12, 8, 8, 8)
+        layout.addWidget(QLabel("⚠  Changes not applied yet. The lights still show the old look."))
         layout.addStretch()
-        discard = QPushButton("Discard")
+        discard = styled(QPushButton("Discard"), role='ghost')
         discard.clicked.connect(self._discard)
         layout.addWidget(discard)
-        apply_btn = QPushButton("Apply…")
-        apply_btn.setStyleSheet("font-weight: bold;")
+        apply_btn = styled(QPushButton("Apply…"), role='primary')
         apply_btn.clicked.connect(self._apply)
         layout.addWidget(apply_btn)
         self.pending_bar.hide()
@@ -202,22 +203,21 @@ class ZonePage(QWidget):
         self.colors_box = QWidget()
         cl = QVBoxLayout(self.colors_box)
         cl.setContentsMargins(0, 0, 0, 0)
-        self.colors_hint = QLabel()
-        self.colors_hint.setStyleSheet("color: #888;")
+        self.colors_hint = styled(QLabel(), role='muted')
         cl.addWidget(self.colors_hint)
         swatch_outer = QHBoxLayout()
         self.swatch_row = SwatchRow()
         self.swatch_row.changed.connect(self._on_colors)
         swatch_outer.addWidget(self.swatch_row)
-        add_btn = QPushButton("+")
-        add_btn.setFixedSize(40, 64)
-        add_btn.setStyleSheet("font-size: 22px; font-weight: bold;")
+        add_btn = styled(QPushButton("+"), role='addSwatch')
+        add_btn.setFixedSize(52, 52)
+        add_btn.setToolTip("Add a color")
         add_btn.clicked.connect(lambda: self.swatch_row.add_swatch(ColorSwatch()))
-        swatch_outer.addWidget(add_btn)
+        swatch_outer.addWidget(add_btn, alignment=Qt.AlignmentFlag.AlignBottom)
         swatch_outer.addStretch()
         cl.addLayout(swatch_outer)
         led_row = QHBoxLayout()
-        led_row.addWidget(QLabel("Add LED channel:"))
+        led_row.addWidget(styled(QLabel("Add LED channel:"), role='muted'))
         for ch in ('W', 'A', 'UV'):
             btn = QPushButton(ch)
             btn.setFixedWidth(46)
@@ -239,12 +239,14 @@ class ZonePage(QWidget):
         self.fade_spin = QSpinBox()
         self.fade_spin.setRange(0, 600)
         self.fade_spin.setSuffix(" s")
+        self.fade_spin.setFixedWidth(84)
         self.fade_spin.valueChanged.connect(self._on_timing)
         tl.addWidget(self.fade_spin)
         tl.addWidget(QLabel("Hold:"))
         self.hold_spin = QSpinBox()
         self.hold_spin.setRange(0, 600)
         self.hold_spin.setSuffix(" s")
+        self.hold_spin.setFixedWidth(84)
         self.hold_spin.valueChanged.connect(self._on_timing)
         tl.addWidget(self.hold_spin)
         tl.addStretch()
@@ -265,8 +267,10 @@ class ZonePage(QWidget):
         layout.addWidget(self.speed_box)
 
         # Holiday presets (fill the draft; still need Apply on a running zone)
-        layout.addWidget(QLabel("Presets:"))
+        layout.addSpacing(4)
+        layout.addWidget(styled(QLabel("PRESETS"), role='section'))
         presets = QGridLayout()
+        presets.setSpacing(8)
         for i, (name, settings) in enumerate(HOLIDAY_PRESETS):
             btn = QPushButton(name)
             btn.clicked.connect(lambda _=False, s=settings: self._load_preset(s))
@@ -335,29 +339,38 @@ class ZonePage(QWidget):
     def _build_lights_panel(self):
         group = QGroupBox("Lights in this zone")
         layout = QVBoxLayout(group)
-        hint = QLabel("Each entry is one DMX address. Physical lights set to the same "
-                      "address act as one.")
+        layout.setSpacing(8)
+        hint = styled(QLabel("Each entry is one DMX address. Physical lights set to the same "
+                             "address act as one."), role='muted')
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #888;")
         layout.addWidget(hint)
         self.light_list = QListWidget()
+        self.light_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.light_list.itemDoubleClicked.connect(lambda _i: self._edit_light())
         layout.addWidget(self.light_list)
-        for label, fn in (("+ Add Light", self._add_light),
-                          ("+ Add Multiple…", self._add_multiple),
-                          ("Edit Selected", self._edit_light),
-                          ("Move to Zone…", self._move_light),
-                          ("Remove Selected", self._remove_light)):
-            btn = QPushButton(label)
-            btn.clicked.connect(fn)
-            layout.addWidget(btn)
+        rows = (
+            (("+  Add Light", self._add_light, 'primary'), ("+  Add Multiple…", self._add_multiple, None)),
+            (("Edit", self._edit_light, None), ("Move to Zone…", self._move_light, None),
+             ("Remove", self._remove_light, None)),
+        )
+        for row in rows:
+            line = QHBoxLayout()
+            for label, fn, role in row:
+                btn = QPushButton(label)
+                if role:
+                    styled(btn, role=role)
+                btn.clicked.connect(fn)
+                line.addWidget(btn)
+            layout.addLayout(line)
         return group
 
     def refresh_lights(self):
         row = self.light_list.currentRow()
         self.light_list.clear()
         for f in self.zone.fixtures:
-            self.light_list.addItem(f"{f.name}  —  {f.type_label}  —  ch {f.start_address}–{f.end_address}")
+            model = f.type_label.replace('Rockville ', '')
+            self.light_list.addItem(f"{f.name}   ·   ch {f.start_address}–{f.end_address}   ·   {model}")
+            self.light_list.item(self.light_list.count() - 1).setToolTip(f.type_label)
         if 0 <= row < self.light_list.count():
             self.light_list.setCurrentRow(row)
 
@@ -399,7 +412,7 @@ class ZonePage(QWidget):
         if fixture is None:
             return
         dlg = FixtureDialog(
-            f"Edit Light — {fixture.name}",
+            f"Edit Light: {fixture.name}",
             lambda name, addr, t: self.show_data.update_fixture(fixture, name, addr, t),
             name=fixture.name, address=fixture.start_address,
             fixture_type=fixture.fixture_type, parent=self)
@@ -434,20 +447,20 @@ class ZonePage(QWidget):
 
     def tick(self):
         z = self.zone
-        self.title.setText(z.name)
-        self.status.setText(status_text(z))
-        self.status.setStyleSheet(f"color: {'#22aa44' if z.running else '#999'}; font-weight: bold;")
-        self.start_btn.setText("■  Stop Zone" if z.running else "▶  Start Zone")
-        self.start_btn.setStyleSheet(
-            f"background-color: {'#992222' if z.running else '#2a7a2a'}; color: white; "
-            f"font-weight: bold; font-size: 14px;")
+        if self.title.text() != z.name:
+            self.title.setText(z.name)
+        show_status(self.status, z)
+        text = "■  Stop Zone" if z.running else "▶  Start Zone"
+        if self.start_btn.text() != text:
+            self.start_btn.setText(text)
+        set_prop(self.start_btn, 'role', 'danger' if z.running else 'go')
         if self.dimmer.value() != z.dimmer and not self.dimmer.isSliderDown():
             self.dimmer.blockSignals(True)
             self.dimmer.setValue(z.dimmer)
             self.dimmer.blockSignals(False)
         self.level_label.setText(level_text(self.show_data, z))
         n = len(z.fixtures)
-        self.dots.set_colors(z.preview if len(z.preview) == n else [(0, 0, 0)] * n)
+        self.dots.set_colors(live_colors(z))
         if self.light_list.count() != n:
             self.refresh_lights()
         self._update_pending_bar()
